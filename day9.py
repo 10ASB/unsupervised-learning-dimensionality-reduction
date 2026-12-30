@@ -39,7 +39,6 @@ labels = solutions[chosen]
 stability = [adjusted_rand_score(labels, KMeans(n_clusters=chosen, n_init=1,
              random_state=seed).fit_predict(scaled)) for seed in range(10)]
 assert np.isclose(silhouette_score(scaled, labels), max(s['silhouette'] for s in scores))
-projection = PCA(n_components=2, random_state=SEED).fit_transform(scaled)
 profile = customers.assign(Cluster=labels).groupby('Cluster').agg(Size=('Age','size'), Age=('Age','mean'), Income=('Income','mean'), Spending=('Spending','mean')).round(1).reset_index()
 
 X, y = make_classification(n_samples=5000, n_features=300, n_informative=45, n_redundant=80, n_classes=3, class_sep=1.3, random_state=SEED)
@@ -52,17 +51,22 @@ pca_pipe = Pipeline([('scale',StandardScaler()),('pca',PCA(n_components=.95,svd_
 base_acc, base_time, _ = evaluate(base)
 pca_acc, pca_time, fitted_pca = evaluate(pca_pipe)
 
-digits = load_digits()
-digits_30d = PCA(n_components=30, whiten=True, random_state=SEED).fit_transform(StandardScaler().fit_transform(digits.data))
-emb = TSNE(n_components=2, perplexity=30, learning_rate='auto', init='pca', random_state=SEED).fit_transform(digits_30d)
-sample_idx = np.linspace(0, len(labels)-1, 220, dtype=int)
-digit_idx = np.linspace(0, len(digits.target)-1, 700, dtype=int)
+# Summary consumers only need the cluster profiles and classifier comparison.
+if '--summary' in __import__('sys').argv:
+    emb = None
+else:
+    digits = load_digits()
+    projection = PCA(n_components=2, random_state=SEED).fit_transform(scaled)
+    digits_30d = PCA(n_components=30, whiten=True, random_state=SEED).fit_transform(StandardScaler().fit_transform(digits.data))
+    emb = TSNE(n_components=2, perplexity=30, learning_rate='auto', init='pca', random_state=SEED).fit_transform(digits_30d)
+    sample_idx = np.linspace(0, len(labels)-1, 220, dtype=int)
+    digit_idx = np.linspace(0, len(digits.target)-1, 700, dtype=int)
 result = {
     'restart_ari': {'minimum': min(stability), 'mean': float(np.mean(stability))},
     'scores': scores, 'chosen': chosen, 'profile': profile.to_dict(orient='records'),
-    'scatter': [{'x':round(float(projection[i,0]),2),'y':round(float(projection[i,1]),2),'c':int(labels[i])} for i in sample_idx],
+    'scatter': [] if emb is None else [{'x':round(float(projection[i,0]),2),'y':round(float(projection[i,1]),2),'c':int(labels[i])} for i in sample_idx],
     'pca': {'base_acc':base_acc,'base_time':base_time,'pca_acc':pca_acc,'pca_time':pca_time,'components':int(fitted_pca.named_steps['pca'].n_components_)},
-    'digits': [{'x':round(float(emb[i,0]),2),'y':round(float(emb[i,1]),2),'c':int(digits.target[i])} for i in digit_idx]
+    'digits': [] if emb is None else [{'x':round(float(emb[i,0]),2),'y':round(float(emb[i,1]),2),'c':int(digits.target[i])} for i in digit_idx]
 }
 if '--summary' in __import__('sys').argv:
     result.pop('scatter')
